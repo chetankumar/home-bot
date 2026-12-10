@@ -32,7 +32,7 @@ All regexes live in `learned_parsers`:
 | `kind` | `bank` (HDFC alerts) or `amazon` (order emails) |
 | `name` | Unique per kind, e.g. `upi_debit`. Learned ones show as `learned:<name>` on a transaction |
 | `pattern` | The regex (case-insensitive). Amazon rules may also have `item_pattern` |
-| `builtin` | `1` for the regexes that ship with the code. They are added to the table the first time they are needed |
+| `builtin` | `1` for the regexes that ship with the code. They are added to the table the first time they are needed, and kept in step with the code after that |
 | `status` | `active`, `proposed` (waiting for you), `disabled`, `rejected` |
 | `matches` | **The score.** Goes up by 1 each time this regex reads an email |
 | `last_matched_at` | When it last did |
@@ -65,10 +65,18 @@ and you can disable it.
 
 For each stored email (`sync._process_email`):
 
-1. The whitespace-collapsed body is tried against the active `bank` rules.
-   Ten are built in: `upi_debit`, `upi_credit`, `card_spend_v1`,
-   `card_spend_v2`, `atm_withdrawal_v1`, `atm_withdrawal_v2`, `card_credit`,
-   `netbanking_v1`, `netbanking_v2`, `account_credit`.
+1. The body is cleaned up (`parsers.collapse`): invisible characters
+   (zero-width spaces, soft hyphens, BOM) are removed, all whitespace becomes
+   single spaces, and an amount an HTML tag split in two (`Rs. 450 .00`) is
+   joined back. Then it is tried against the active `bank` rules.
+   Thirteen are built in: `upi_debit`, `upi_credit`, `upi_card_debit` (UPI paid
+   from a RuPay credit card), `card_spend_v1`, `card_spend_v2`,
+   `atm_withdrawal_v1`, `atm_withdrawal_v2`, `card_credit`, `netbanking_v1`
+   (also "via IMPS/NEFT to …"), `netbanking_v2`, `account_credit`, and the
+   account-first wordings `account_credit_v2` ("Your A/c XX1234 has been
+   credited with Rs…") and `account_debit_v2`. Accounts may be written
+   `account **1234`, `A/c XX1234`, `account no. / number / ending 1234`; cards
+   `Card ending 1234` or `Card XX1234`.
    Every rule needs an `(?P<amount>…)` group. Optional groups are `date`,
    `acct` (last 4), `merchant` and `vpa`; direction and instrument are fixed
    per rule.
@@ -124,6 +132,15 @@ Every miss is written to `parse_misses` with what happened next:
 A miss is removed as soon as a regex reads that email. **Finance → Parsers**
 shows the counts and the most recent misses, and the log is also in the
 database. Misses are also written to the app log (`regex miss (bank) …`).
+
+To see what those emails say, run this from the hub folder. It opens the
+database read-only and prints each email masked, plus which built-in regex
+reads it now:
+
+```
+python -m apps.finance.show_misses                 # the 10 newest bank misses
+python -m apps.finance.show_misses 1a15da619e9a6840  # ids from the log lines
+```
 
 ## The regex compiler
 
@@ -217,7 +234,10 @@ pattern, how many samples it read, and what it extracted from the first one.
 | Tests | `tests/test_finance_parsers.py`, `test_finance_amazon*.py`, `test_finance_learn.py`, fixtures in `tests/fixtures/` |
 
 Adding or changing a built-in regex: edit the spec, keep it exclusive of the
-others, add a fixture, and extend the order-independence test. New built-ins
-are added to the table automatically the next time rules are loaded; edits to
-an existing built-in's pattern are **not** (rows are only inserted, never
-updated), so changing one needs a migration that updates that row.
+others, add a fixture to `CASES` in `tests/test_finance_parsers.py` (the
+order-independence test runs every case there). The next time rules are
+loaded (`learn.ensure_seeded`), new built-ins are inserted and a built-in
+whose pattern, direction, instrument or builder changed in the code gets the
+new one; its score and status (a rule you disabled stays disabled) are kept.
+No migration is needed. If a learned rule already has a new built-in's name,
+the learned rule is renamed (`name_2`).

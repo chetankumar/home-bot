@@ -18,6 +18,11 @@ CASES = [
     ("atm.txt", "atm_withdrawal_v2", 200000, "debit", "atm", "4321", "ATM HDFC BANK KORAMANGALA", date(2026, 10, 3), None),
     ("card_payment.txt", "card_credit", 2500000, "credit", "credit_card", "9876", "Card bill payment", date(2026, 10, 5), None),
     ("refund.txt", "card_credit", 29900, "credit", "credit_card", "9876", "AMAZON", date(2026, 10, 6), None),
+    ("upi_credit_card.txt", "upi_card_debit", 15000, "debit", "credit_card", "9876", "paytmqr1abcd@paytm PAYTM", date(2026, 10, 10), "528312345678"),
+    ("account_credit_with.txt", "account_credit_v2", 5000000, "credit", "netbanking", "4321", "NEFT from ACME PAYROLL", date(2026, 10, 1), None),
+    ("imps_debit.txt", "netbanking_v1", 500000, "debit", "netbanking", "4321", "IMPS to FRIEND NAME", date(2026, 10, 4), None),
+    # HTML leftovers: a zero-width space, a no-break space, and a tag that split "640.00"
+    ("debit_card_html.txt", "card_spend_v2", 64000, "debit", "debit_card", "5555", "DMART AVENUE", date(2026, 10, 3), None),
 ]
 
 

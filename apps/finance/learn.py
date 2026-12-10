@@ -85,13 +85,30 @@ def ensure_seeded(conn: sqlite3.Connection, kind: str) -> None:
         if kind == "bank"
         else [(n, p, None, None, None, "generic") for n, p in amazon.BUILTIN_TOTALS]
     )
-    have = conn.execute("SELECT COUNT(*) FROM learned_parsers WHERE kind = ? AND builtin = 1", (kind,)).fetchone()[0]
-    if have == len(seeds):
+    have = {
+        r["name"]: (r["pattern"], r["direction"], r["instrument"], r["builder"])
+        for r in conn.execute(
+            "SELECT name, pattern, direction, instrument, builder FROM learned_parsers"
+            " WHERE kind = ? AND builtin = 1", (kind,))
+    }
+    want = {n: (p, d, i or None, b) for n, p, _ip, d, i, b in seeds}
+    if have == want:
         return
+    for n in want.keys() - have.keys():  # a learned rule may already use a new built-in's name
+        if conn.execute("SELECT 1 FROM learned_parsers WHERE kind = ? AND name = ?", (kind, n)).fetchone():
+            conn.execute("UPDATE learned_parsers SET name = ? WHERE kind = ? AND name = ?",
+                         (unique_name(conn, kind, n), kind, n))
     conn.executemany(
         "INSERT OR IGNORE INTO learned_parsers(kind, name, pattern, item_pattern, direction, instrument,"
         " builder, builtin, status) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'active')",
         [(kind, n, p, ip, d, i or None, b) for n, p, ip, d, i, b in seeds],
+    )
+    # A built-in whose pattern changed in the code takes the new one; its score and status
+    # (a rule you disabled stays disabled) are kept.
+    conn.executemany(
+        "UPDATE learned_parsers SET pattern = ?, direction = ?, instrument = ?, builder = ?"
+        " WHERE kind = ? AND name = ? AND builtin = 1",
+        [(p, d, i, b, kind, n) for n, (p, d, i, b) in want.items() if n in have and have[n] != want[n]],
     )
 
 

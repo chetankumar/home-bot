@@ -148,7 +148,30 @@ def test_builtins_are_seeded_once(fin):  # noqa: F811
         for _ in range(2):
             assert len(learn.bank_rules(conn)) == len(parsers.BUILTIN_SPECS)
             assert len(learn.amazon_rules(conn)) == len(amazon.BUILTIN_TOTALS)
-    assert count(fin.ctx, "SELECT COUNT(*) FROM learned_parsers WHERE builtin = 1") == 12
+    builtins = len(parsers.BUILTIN_SPECS) + len(amazon.BUILTIN_TOTALS)
+    assert count(fin.ctx, "SELECT COUNT(*) FROM learned_parsers WHERE builtin = 1") == builtins
+
+
+def test_a_changed_builtin_pattern_reaches_the_database(fin):  # noqa: F811
+    """Editing a built-in in the code updates its row; its score and a disable you set are kept."""
+    with fin.ctx.db() as conn:
+        learn.bank_rules(conn)
+        conn.execute("UPDATE learned_parsers SET pattern = 'old', matches = 7, status = 'disabled'"
+                     " WHERE name = 'card_spend_v2'")
+        assert "card_spend_v2" not in [r.name for r in learn.bank_rules(conn)]
+        row = conn.execute("SELECT pattern, matches, status FROM learned_parsers WHERE name = 'card_spend_v2'").fetchone()
+    want = next(p for n, p, *_ in parsers.BUILTIN_SPECS if n == "card_spend_v2")
+    assert tuple(row) == (want, 7, "disabled")
+
+
+def test_a_new_builtin_takes_its_name_back_from_a_learned_rule(fin):  # noqa: F811
+    with fin.ctx.db() as conn:
+        learn.bank_rules(conn)
+        conn.execute("DELETE FROM learned_parsers WHERE name = 'upi_card_debit'")  # as before it shipped
+        conn.execute("INSERT INTO learned_parsers(kind, name, pattern, direction, instrument, status)"
+                     " VALUES ('bank', 'upi_card_debit', '(?P<amount>\\d+) zzz', 'debit', 'upi', 'active')")
+        names = {r.name: r.builtin for r in learn.bank_rules(conn)}
+    assert names["upi_card_debit"] is True and names["upi_card_debit_2"] is False
 
 
 def test_a_match_scores_the_regex_that_read_the_email(fin):  # noqa: F811
