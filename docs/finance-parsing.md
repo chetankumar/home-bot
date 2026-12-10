@@ -133,6 +133,15 @@ A miss is removed as soon as a regex reads that email. **Finance → Parsers**
 shows the counts and the most recent misses, and the log is also in the
 database. Misses are also written to the app log (`regex miss (bank) …`).
 
+To see what those emails say, run this from the hub folder. It opens the
+database read-only and prints each email masked, plus which built-in regex
+reads it now:
+
+```
+python -m apps.finance.show_misses                 # the 10 newest bank misses
+python -m apps.finance.show_misses 1a15da619e9a6840  # ids from the log lines
+```
+
 ## The regex compiler
 
 On **Parsers**, **Ask the model for regexes** starts a background job per
