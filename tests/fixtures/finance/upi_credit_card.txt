@@ -1,0 +1,5 @@
+Subject: You have done a UPI txn. Check details!
+
+Dear Customer,
+Rs.150.00 has been debited from your HDFC Bank RuPay Credit Card XX9876 to paytmqr1abcd@paytm PAYTM on 10-10-26.
+Your UPI transaction reference number is 528312345678.

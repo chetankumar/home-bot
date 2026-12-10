@@ -36,7 +36,8 @@ DATE = (
     r"|\d{4}-\d{2}-\d{2})"
 )
 ACCT = r"(?:\*+|x+)?\s?(?P<acct>\d{4})"
-ACCOUNT = r"(?:your )?(?:hdfc bank )?(?:account|a/c)(?: no\.?)? " + ACCT
+ACCOUNT = r"(?:your )?(?:hdfc bank )?(?:account|a/c)(?: (?:no\.?|number|ending))? " + ACCT
+CARD = r"(?:rupay )?(?P<card>credit|debit) card (?:ending |no\.? )?" + ACCT  # "Card ending 1234" or "Card XX1234"
 VPA = r"(?P<vpa>[\w.\-]+@[\w.\-]+)"
 TO_DOT = r"(?=\.(?:\s|$)|$)"
 
@@ -95,8 +96,13 @@ def clean_name(name: str | None) -> str | None:
     return name or None
 
 
+_INVISIBLE = re.compile("[\u00ad\u200b-\u200d\u2060\ufeff]")  # soft hyphen, zero-width chars, BOM
+_SPLIT_DECIMAL = re.compile(r"(\d) (\.\d{1,2}\b)")  # "Rs. 450 .00": an HTML tag split the amount
+
+
 def collapse(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", _INVISIBLE.sub("", text)).strip()
+    return _SPLIT_DECIMAL.sub(r"\1\2", text)
 
 
 # -- parsers ---------------------------------------------------------------------------
@@ -187,7 +193,7 @@ BUILTIN_SPECS: list[tuple[str, str, str, str, str]] = [
     (
         # Older: "Thank you for using your HDFC Bank Credit Card ending 1234 for Rs 500.00 at X on 03-10-2026 14:22:10"
         "card_spend_v1",
-        r"using (?:your )?hdfc bank (?P<card>credit|debit) card ending " + ACCT + r" for "
+        r"using (?:your )?hdfc bank " + CARD + r" for "
         + AMT + r" at (?P<merchant>.+?) on " + DATE,
         "card", "debit", "",
     ),
@@ -195,7 +201,7 @@ BUILTIN_SPECS: list[tuple[str, str, str, str, str]] = [
         # Newer: "Rs.500.00 is debited from your HDFC Bank Credit Card ending 1234 towards X on 03 Oct, 2026"
         "card_spend_v2",
         AMT + r" (?:has been |is )?(?:debited|spent) (?:from|on) (?:your )?hdfc bank "
-        r"(?P<card>credit|debit) card ending " + ACCT + r" (?:towards|at) (?P<merchant>.+?) on "
+        + CARD + r" (?:towards|at) (?P<merchant>.+?) on "
         + DATE,
         "card", "debit", "",
     ),
@@ -214,13 +220,13 @@ BUILTIN_SPECS: list[tuple[str, str, str, str, str]] = [
     (
         "card_credit",
         AMT + r"(?: from (?P<merchant>.+?))? (?:has been |is )?credited to (?:your )?hdfc bank "
-        r"(?P<card>credit|debit) card ending " + ACCT + r"(?: on " + DATE + ")?",
+        + CARD + r"(?: on " + DATE + ")?",
         "card", "credit", "",
     ),
     (
         "netbanking_v1",
         AMT + r" (?:has been |is )?debited from " + ACCOUNT
-        + r" (?:towards|to|for) (?!vpa\b)(?P<merchant>.+?) on " + DATE,
+        + r" (?:towards|to|for|via) (?!vpa\b)(?P<merchant>.+?) on " + DATE,
         "account", "debit", "netbanking",
     ),
     (
@@ -234,6 +240,29 @@ BUILTIN_SPECS: list[tuple[str, str, str, str, str]] = [
         AMT + r" (?:has been |is )?(?:successfully )?(?:credited|deposited) (?:to|in) "
         + ACCOUNT + r"(?! by vpa\b)(?: on " + DATE + r")?(?: (?:by|from) (?P<merchant>.+?)" + TO_DOT + ")?",
         "account", "credit", "netbanking",
+    ),
+    (
+        # UPI paid from a RuPay credit card: "Rs.150.00 has been debited from your HDFC Bank RuPay
+        # Credit Card XX1234 to paytmqr@paytm PAYTM on 10-11-25". "to <vpa>" sets it apart from
+        # card_spend_v2 ("towards"/"at"), and "card" from upi_debit ("account").
+        "upi_card_debit",
+        AMT + r" (?:has been |is )?debited from (?:your )?hdfc bank (?:rupay )?credit card "
+        r"(?:ending |no\.? )?" + ACCT + r" to (?:vpa )?" + VPA + r"(?: (?P<merchant>.*?))? on " + DATE,
+        "generic", "debit", "credit_card",
+    ),
+    (
+        # Account first: "Your A/c XX1234 has been credited with Rs.5,000.00 on 01-10-26 by NEFT ..."
+        "account_credit_v2",
+        ACCOUNT + r" (?:has been |is )?(?:credited|deposited) (?:with|by) " + AMT
+        + r"(?: on " + DATE + r")?(?: (?:by|from) (?P<merchant>.+?)" + TO_DOT + ")?",
+        "account", "credit", "netbanking",
+    ),
+    (
+        # Account first: "Your A/c XX1234 has been debited for Rs.500.00 on 01-10-26 towards ..."
+        "account_debit_v2",
+        ACCOUNT + r" (?:has been |is )?debited (?:with|for|by) " + AMT
+        + r"(?: on " + DATE + r")?(?: (?:towards|to|for|via) (?!vpa\b)(?P<merchant>.+?)" + TO_DOT + ")?",
+        "account", "debit", "netbanking",
     ),
 ]
 
